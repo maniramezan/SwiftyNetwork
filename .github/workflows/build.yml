@@ -66,6 +66,14 @@ jobs:
       - name: Run tests with code coverage
         run: swift test --enable-code-coverage -v
 
+      # One cooperative thread makes a test that blocks it while waiting on another task hang here
+      # every time, instead of starving the parallel tests on a small CI machine now and then.
+      - name: Run tests on a one-thread cooperative pool
+        timeout-minutes: 5
+        env:
+          LIBDISPATCH_COOPERATIVE_POOL_STRICT: "1"
+        run: swift test --skip-build
+
       - name: Generate lcov coverage report
         if: matrix.swift-version == '6.2'
         run: |
