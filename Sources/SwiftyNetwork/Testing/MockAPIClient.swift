@@ -91,6 +91,12 @@ import Foundation
 
     /// Queues responses for `method` and `path`, replacing any existing stub for that route.
     ///
+    /// Routes match ``NetworkEndpoint/path`` as written, whatever its ``NetworkEndpoint/pathEncoding``,
+    /// and the mock builds no URL: an endpoint that forgets to return ``PathEncoding/percentEncoded``
+    /// hits the same stub, and an invalid encoded path doesn't throw here as it would from
+    /// ``NetworkClient``. Assert on ``RecordedRequest/pathEncoding``, or on
+    /// ``NetworkEndpoint/makeURLRequest()`` of a recorded request, to check the URL.
+    ///
     /// - Parameters:
     ///   - method: The HTTP method to match.
     ///   - path: The endpoint path to match exactly, as declared by the endpoint.

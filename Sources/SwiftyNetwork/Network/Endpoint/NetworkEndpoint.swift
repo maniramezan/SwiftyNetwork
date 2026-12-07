@@ -48,8 +48,9 @@ internal import SwiftCommons
 public protocol NetworkEndpoint: Sendable {
     /// The base URL for the API (e.g. `"https://api.example.com"`).
     ///
-    /// May include a path prefix; trailing slashes are normalized. For a complete URL the
-    /// server handed you, return it here with an empty ``path``: it is then sent as given.
+    /// May include a path prefix; when a ``path`` is appended, trailing slashes are normalized.
+    /// For a complete URL the server handed you, return it here with an empty ``path``: it is
+    /// then sent as given.
     ///
     /// Its path and query are kept as written, percent escapes included: a presigned URL's `%2F`
     /// or `%2B` reaches the server unchanged.
@@ -94,6 +95,11 @@ public protocol NetworkEndpoint: Sendable {
     ///
     /// ``path`` is still the one value that names the endpoint: `MockAPIClient` matches stubs
     /// against it as written, encoded or not.
+    ///
+    /// - Important: Anything that wraps or copies an endpoint must carry ``pathEncoding`` along
+    ///   with ``path``. A wrapper endpoint of your own must forward it, and a custom
+    ///   ``MutationStore`` that persists fields one by one must store it; otherwise the default,
+    ///   ``PathEncoding/decoded``, applies and `%2F` is sent as `%252F`.
     var pathEncoding: PathEncoding { get }
 
     /// The HTTP method to use for this request.
@@ -279,7 +285,7 @@ enum EndpointURLBuilder {
     static func url(
         baseURL: String,
         path: String,
-        pathEncoding: PathEncoding = .decoded,
+        pathEncoding: PathEncoding,
         queryItems: [URLQueryItem]?
     ) throws -> URL {
         let invalidURL = NetworkError.invalidURL(url: baseURL + path)
@@ -302,20 +308,16 @@ enum EndpointURLBuilder {
         if !path.isEmpty {
             let basePath = components.percentEncodedPath.trimmingSuffix(while: { $0 == "/" })
             let trimmedPath = String(path.trimmingPrefix(while: { $0 == "/" }))
-            let endpointPath: String
-            switch pathEncoding.kind {
-            case .decoded:
-                endpointPath = encodedPath(decoded: trimmedPath)
-            case .percentEncoded:
-                guard PathEncoding.isValidPercentEncodedPath(trimmedPath) else {
-                    Logger.warning("Rejected an endpoint path that is not validly percent-encoded")
-                    throw invalidURL
+            let endpointPath =
+                switch pathEncoding.kind {
+                case .decoded: encodedPath(decoded: trimmedPath)
+                case .percentEncoded: trimmedPath
                 }
-                endpointPath = trimmedPath
-            }
             let joinedPath = basePath + "/" + endpointPath
-            // Assigning an invalid percent-encoded path traps, so check even the parsed base path.
+            // Assigning an invalid percent-encoded path traps, so validate before assigning. Only a
+            // `.percentEncoded` endpoint path can fail: the other parts come from `URLComponents`.
             guard PathEncoding.isValidPercentEncodedPath(joinedPath) else {
+                Logger.warning("Rejected an endpoint path that is not validly percent-encoded")
                 throw invalidURL
             }
             components.percentEncodedPath = joinedPath

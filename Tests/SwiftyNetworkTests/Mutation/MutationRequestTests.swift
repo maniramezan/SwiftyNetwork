@@ -159,6 +159,21 @@ struct MutationRequestTests {
         #expect(plain.pathEncoding == .decoded)
     }
 
+    @Test(
+        "Decodes a version 4 payload's path encoding",
+        arguments: [("decoded", PathEncoding.decoded), ("percentEncoded", PathEncoding.percentEncoded)]
+    )
+    func decodesVersionFourPathEncoding(name: String, expected: PathEncoding) throws {
+        let json =
+            #"{"version":4,"baseURL":"https://api.example.test","path":"/v1/items/a%2Fb","method":"DELETE","#
+            + #""pathEncoding":"\#(name)"}"#
+
+        let decoded = try JSONDecoder().decode(MutationRequest.self, from: Data(json.utf8))
+
+        #expect(decoded.pathEncoding == expected)
+        #expect(decoded.pathEncoding.description == name)
+    }
+
     @Test("Rejects an unknown path encoding")
     func rejectsUnknownPathEncoding() {
         let json =

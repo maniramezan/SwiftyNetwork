@@ -45,10 +45,16 @@ struct ItemEndpoint: NetworkEndpoint {
 }
 ```
 
-The same works for a path the server handed you already encoded. An encoded path may hold only
+The same works for a path the server handed you already encoded. A complete link with a query
+belongs in ``NetworkEndpoint/baseURL``, with an empty path. An encoded path may hold only
 the characters a URL path allows and `%` followed by two hex digits; anything else, such as a
 raw space, `?`, or `%zz`, throws ``NetworkError/invalidURL(url:)`` before the request is sent.
-Don't use `CharacterSet.urlPathAllowed` to encode a segment: it leaves `/` unescaped.
+Don't use `CharacterSet.urlPathAllowed` to encode a segment: it leaves `/` unescaped. An
+identifier of exactly `.` or `..` stays a dot segment however it is encoded, so reject it first.
+
+A wrapper endpoint of your own must forward ``NetworkEndpoint/pathEncoding`` along with
+``NetworkEndpoint/path``, and a custom ``MutationStore`` that persists fields one by one must store
+it, or the path is encoded a second time.
 
 The path encoding travels with the endpoint: requests with an `Encodable` body, repository
 revalidations, and a ``MutationRequest`` persisted by a ``MutationStore`` all send the path as

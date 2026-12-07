@@ -79,7 +79,10 @@ struct PathEncodingTests {
 
     @Test(
         "An invalid percent-encoded path throws invalidURL instead of trapping",
-        arguments: ["/a%zz", "/a%2", "/a%", "/a?b", "/a#b", "/a b", "/é", "/a[b]", "/a\\b"]
+        arguments: [
+            "/a%zz", "/a%2", "/a%", "/a%G0", "/a?b", "/a#b", "/a b", "/é", "/a[b]", "/a\\b", "/a\u{0}b",
+            "/a\u{7F}b",
+        ]
     )
     func invalidPercentEncodedPathThrows(path: String) {
         let error = #expect(throws: NetworkError.self) {
@@ -90,6 +93,31 @@ struct PathEncodingTests {
             return
         }
         #expect(reported == Self.base + path)
+    }
+
+    @Test("Every character and escape the validator accepts reaches the URL unchanged")
+    func everyAcceptedByteRoundTrips() throws {
+        let allowed = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~!$&'()*+,;=:@"
+        let upper = (0...255).map { String(format: "%%%02X", $0) }.joined()
+        let lower = (0...255).map { String(format: "%%%02x", $0) }.joined()
+        let path = "/\(allowed)/\(upper)/\(lower)/"
+
+        #expect(try url(path, encoding: .percentEncoded) == Self.base + path)
+    }
+
+    @Test("A percent-encoded path keeps a base path's escapes and collapses a slash-only path")
+    func percentEncodedPathWithEscapedBase() throws {
+        #expect(
+            try url("c%2Fd", encoding: .percentEncoded, baseURL: "https://api.example.test/files/a%2Fb/")
+                == "https://api.example.test/files/a%2Fb/c%2Fd")
+        #expect(
+            try url("///", encoding: .percentEncoded, baseURL: "https://api.example.test/api///")
+                == "https://api.example.test/api/")
+    }
+
+    @Test("A plus sign in a decoded path stays bare")
+    func decodedPathKeepsPlus() throws {
+        #expect(try url("/v1/items/a+b", encoding: .decoded) == "https://api.example.test/v1/items/a+b")
     }
 
     @Test("makeURLRequest sends a percent-encoded path as is")
@@ -229,6 +257,21 @@ struct PathEncodingTests {
 
         #expect(restored.pathEncoding == .percentEncoded)
         #expect(sentURLs(stub) == [expectedURL(testID: "encoded-mutation")])
+    }
+
+    @Test("A MutationRequest with an encodable body keeps a percent-encoded path")
+    func mutationRequestWithBodySendsEncodedPath() async throws {
+        let stub = try TestHTTPStub()
+        defer { stub.invalidate() }
+        stub.setResponses([.success(Data())], for: "encoded-mutation-body")
+        let endpoint = ItemEndpoint(
+            method: .put, queryItems: [URLQueryItem(name: "test-id", value: "encoded-mutation-body")])
+
+        let request = try MutationRequest(endpoint: endpoint, encodableBody: ["name": "Item"])
+        try await makeClient(stub).request(request)
+
+        #expect(request.pathEncoding == .percentEncoded)
+        #expect(sentURLs(stub) == [expectedURL(testID: "encoded-mutation-body")])
     }
 
     @Test("NetworkClient rejects an invalid percent-encoded path without sending it")

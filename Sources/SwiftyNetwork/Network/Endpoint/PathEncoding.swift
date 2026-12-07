@@ -21,9 +21,11 @@ import Foundation
 /// `PathEncoding` is a struct rather than an enum so that later releases can add encodings
 /// without breaking an exhaustive `switch`.
 public struct PathEncoding: Hashable, Sendable, CustomStringConvertible {
+    /// The raw values are persisted by ``MutationRequest`` and returned by ``description``:
+    /// never change them.
     enum Kind: String, Sendable {
-        case decoded
-        case percentEncoded
+        case decoded = "decoded"
+        case percentEncoded = "percentEncoded"
     }
 
     let kind: Kind
@@ -42,14 +44,17 @@ public struct PathEncoding: Hashable, Sendable, CustomStringConvertible {
 
     /// The path is already percent-encoded and is sent byte for byte.
     ///
-    /// SwiftyNetwork doesn't decode it, re-encode it, or change the case of its hex digits, so
+    /// Only its leading slashes are normalized, as for any path, so it joins ``NetworkEndpoint/baseURL``
+    /// with exactly one slash. SwiftyNetwork doesn't decode it, re-encode it, or change the case of
+    /// its hex digits, so
     /// `"/v1/items/a%2Fb"` is sent as `/v1/items/a%2Fb`, one segment named `a/b`. It may contain
     /// only the characters a URL path allows (letters, digits, `-._~!$&'()*+,;=:@` and `/`) and
     /// `%` followed by two hex digits. Anything else, such as a raw space, `?`, `#`, a non-ASCII
     /// letter, or a malformed escape like `%2` or `%zz`, makes the request throw
     /// ``NetworkError/invalidURL(url:)`` before it is sent.
     ///
-    /// Build each segment from plain text with ``percentEncodedSegment(_:)``.
+    /// Build each segment from plain text with ``percentEncodedSegment(_:)``. A link the server
+    /// handed you that has a query belongs in ``NetworkEndpoint/baseURL``, with an empty path.
     public static let percentEncoded = PathEncoding(.percentEncoded)
 
     /// The encoding's name, `"decoded"` or `"percentEncoded"`.
@@ -61,6 +66,9 @@ public struct PathEncoding: Hashable, Sendable, CustomStringConvertible {
     /// `.`, `_` and `~`) is encoded as UTF-8 bytes with uppercase hex digits, so `/`, `?`, `#`,
     /// `%`, `+`, `;` and spaces can't split the segment or be read as anything but data.
     /// `CharacterSet.urlPathAllowed` is not a substitute: it leaves `/` unescaped.
+    ///
+    /// A segment of exactly `.` or `..` is unreserved and comes back unchanged, and servers treat
+    /// it as a dot segment. Reject such identifiers before building a path from them.
     ///
     /// ```swift
     /// PathEncoding.percentEncodedSegment("a/b c%é")
@@ -118,7 +126,8 @@ public struct PathEncoding: Hashable, Sendable, CustomStringConvertible {
         }
     }
 
-    /// RFC 3986 `pchar` minus `pct-encoded`, plus `/`: the same set as `CharacterSet.urlPathAllowed`.
+    /// RFC 3986 `pchar` minus `pct-encoded`, plus `/`: the characters `URLComponents.percentEncodedPath`
+    /// accepts unescaped.
     private static func isPathAllowed(_ byte: UInt8) -> Bool {
         if isUnreserved(byte) {
             return true
