@@ -119,9 +119,62 @@ struct MutationRequestTests {
         #expect(!decoded.isIdempotent)
     }
 
+    @Test("Version 3 payloads decode with a decoded path")
+    func decodesVersionThreePayload() throws {
+        let versionThreeJSON =
+            #"{"version":3,"baseURL":"https://api.example.test","path":"/v1/items/a b","method":"PUT","#
+            + #""usesAuthorizationProvider":true,"operationName":"items.update","timeoutSeconds":30,"#
+            + #""isIdempotent":true}"#
+
+        let decoded = try JSONDecoder().decode(MutationRequest.self, from: Data(versionThreeJSON.utf8))
+
+        #expect(decoded.pathEncoding == .decoded)
+        #expect(decoded.path == "/v1/items/a b")
+        #expect(decoded.operationName == "items.update")
+        #expect(decoded.timeout == .seconds(30))
+        #expect(try decoded.makeURLRequest().url?.absoluteString == "https://api.example.test/v1/items/a%20b")
+    }
+
+    @Test("Persists the path encoding and captures it from an endpoint")
+    func persistsPathEncoding() throws {
+        struct ItemEndpoint: NetworkEndpoint {
+            let baseURL = "https://api.example.test"
+            let path = "/v1/items/a%2Fb"
+            var pathEncoding: PathEncoding { .percentEncoded }
+            let method: HTTPMethod = .delete
+        }
+        let captured = MutationRequest(endpoint: ItemEndpoint())
+        let explicit = MutationRequest(
+            baseURL: "https://api.example.test", path: "/v1/items/a%2Fb", pathEncoding: .percentEncoded,
+            method: .delete)
+
+        let data = try JSONEncoder().encode(captured)
+        let json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let decoded = try JSONDecoder().decode(MutationRequest.self, from: data)
+
+        #expect(captured == explicit)
+        #expect(json["pathEncoding"] as? String == "percentEncoded")
+        #expect(decoded == captured)
+        let plain = MutationRequest(baseURL: "https://api.example.test", path: "/x", method: .post)
+        #expect(plain.pathEncoding == .decoded)
+    }
+
+    @Test("Rejects an unknown path encoding")
+    func rejectsUnknownPathEncoding() {
+        let json =
+            #"{"version":4,"baseURL":"https://api.example.test","path":"/x","method":"POST","#
+            + #""pathEncoding":"raw"}"#
+
+        #expect(throws: DecodingError.self) {
+            try JSONDecoder().decode(MutationRequest.self, from: Data(json.utf8))
+        }
+    }
+
     @Test("Rejects a payload from a newer schema version")
     func rejectsNewerVersion() {
-        let future = Data(#"{"version":4,"baseURL":"https://api.test.com","path":"/x","method":"POST"}"#.utf8)
+        let future = Data(
+            #"{"version":\#(MutationRequest.version + 1),"baseURL":"https://api.test.com","path":"/x","method":"POST"}"#
+                .utf8)
 
         #expect(throws: DecodingError.self) {
             try JSONDecoder().decode(MutationRequest.self, from: future)

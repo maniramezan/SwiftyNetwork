@@ -152,11 +152,11 @@ func testEndpointPreservesPresignedQuery() throws {
     #expect(emptyExisting.absoluteString == "https://api.example.com/items?page=2")
 }
 
-@Test("Endpoint normalization preserves empty paths and collapses slash-only paths")
+@Test("An empty path keeps the base URL as given; a slash-only path collapses to one slash")
 func testEndpointEmptyAndSlashOnlyPaths() throws {
     let empty = try EndpointURLBuilder.url(
         baseURL: "https://api.example.com/base///", path: "", queryItems: nil)
-    #expect(empty.absoluteString == "https://api.example.com/base")
+    #expect(empty.absoluteString == "https://api.example.com/base///")
     let slashes = try EndpointURLBuilder.url(
         baseURL: "https://api.example.com/base///", path: "///", queryItems: nil)
     #expect(slashes.absoluteString == "https://api.example.com/base/")

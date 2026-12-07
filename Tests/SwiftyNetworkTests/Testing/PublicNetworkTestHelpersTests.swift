@@ -257,4 +257,23 @@ struct PublicNetworkTestHelpersTests {
         #expect(urlRequest.url?.absoluteString.contains("endpoint-test-id") == true)
         #expect(urlRequest.httpMethod == "GET")
     }
+
+    @Test("RecordedRequest keeps a percent-encoded path and replays it as is")
+    func recordedRequestKeepsPathEncoding() async throws {
+        struct ItemEndpoint: NetworkEndpoint {
+            let baseURL = "https://api.example.test"
+            let path = "/v1/items/a%2Fb"
+            var pathEncoding: PathEncoding { .percentEncoded }
+            let method: HTTPMethod = .get
+        }
+        let client = MockAPIClient()
+        await client.stub(.get, "/v1/items/a%2Fb", with: .empty)
+
+        try await client.request(ItemEndpoint())
+        let recorded = try #require(await client.recordedRequests.first)
+
+        #expect(recorded.path == "/v1/items/a%2Fb")
+        #expect(recorded.pathEncoding == .percentEncoded)
+        #expect(try recorded.makeURLRequest().url?.absoluteString == "https://api.example.test/v1/items/a%2Fb")
+    }
 }

@@ -158,6 +158,7 @@ public actor NetworkClient: APIClient {
         let url = try EndpointURLBuilder.url(
             baseURL: endpoint.baseURL,
             path: endpoint.path,
+            pathEncoding: endpoint.pathEncoding,
             queryItems: endpoint.queryItems
         )
         Logger.debugURL("Resolved URL", url: url)

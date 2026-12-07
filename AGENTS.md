@@ -37,6 +37,7 @@ Sources/SwiftyNetwork/
 │   │   ├── FormURLEncodedBody.swift        # application/x-www-form-urlencoded body builder
 │   │   ├── MultipartFormData.swift         # multipart/form-data body builder (in memory)
 │   │   ├── HTTPMethod.swift                # Extensible HTTP method struct (string literals for custom verbs)
+│   │   ├── PathEncoding.swift              # Decoded vs percent-encoded endpoint paths + segment encoder
 │   │   ├── EmptyResponse.swift             # Decodable for bodiless responses
 │   │   ├── APIClient.swift                 # APIClient protocol (response(for:) requirement) + request conveniences
 │   │   └── DecodedResponse.swift           # Decoded value + HTTPResponse returned by response(for:responseType:)
@@ -305,6 +306,12 @@ RemoteDataCache<Wrapped: Cache<Data>> (actor, URL → Data, wraps SingleFlightCa
 - Endpoints may set `operationName` for low-cardinality instrumentation, `timeout`, `cachePolicy`, and
   `isIdempotent`; only opt a non-idempotent HTTP method in when the server guarantees safe replay
 - `makeURLRequest()` is an extension on `NetworkEndpoint` in `NetworkEndpoint.swift` (standalone URL building)
+- `EndpointURLBuilder` joins paths in percent-encoded form: the base URL's path and query are never decoded and
+  re-encoded, and an empty `path` sends `baseURL` as given. A `.decoded` path (the default) is encoded exactly as
+  assigning `URLComponents.path` does; a `.percentEncoded` one is validated with
+  `PathEncoding.isValidPercentEncodedPath` first, because assigning an invalid `percentEncodedPath` traps.
+  Wrapper endpoints (`EncodedBodyEndpoint`, `ConditionalEndpoint`) and copies (`MutationRequest`,
+  `RecordedRequest`) must carry `pathEncoding` along with `path`
 - Use `any Cache<T>` for type erasure; there is no `AnyCache`. Never add a separate timestamp read:
   `entry(forKey:)` keeps the value and timestamp consistent
 - `authRefreshDelay` (default `.zero`) applies `Task.sleep(for:)` before the replay that follows an auth refresh

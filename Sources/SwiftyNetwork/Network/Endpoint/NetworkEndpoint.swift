@@ -49,11 +49,52 @@ public protocol NetworkEndpoint: Sendable {
     /// The base URL for the API (e.g. `"https://api.example.com"`).
     ///
     /// May include a path prefix; trailing slashes are normalized. For a complete URL the
-    /// server handed you, return it here with an empty ``path``.
+    /// server handed you, return it here with an empty ``path``: it is then sent as given.
+    ///
+    /// Its path and query are kept as written, percent escapes included: a presigned URL's `%2F`
+    /// or `%2B` reaches the server unchanged.
     var baseURL: String { get }
 
-    /// The endpoint path (e.g. `"/users/123"`). Leading slashes are normalized.
+    /// The endpoint path (e.g. `"/users/123"`), joined to ``baseURL`` with exactly one slash.
+    ///
+    /// Leading slashes are normalized; a trailing slash is kept. An empty path sends ``baseURL``
+    /// as given.
+    ///
+    /// With the default ``pathEncoding``, ``PathEncoding/decoded``, the path is plain text that is
+    /// percent-encoded once when the URL is built:
+    ///
+    /// - A space becomes `%20`, `é` becomes `%C3%A9`, and `%` becomes `%25`, so text that is
+    ///   already percent-encoded is encoded again: `"a%2Fb"` is sent as `a%252Fb`.
+    /// - Every `/` separates segments; a segment can't contain one.
+    /// - `?` and `#` are path data, sent as `%3F` and `%23`. Put query parameters in
+    ///   ``queryItems``.
+    ///
+    /// To send an identifier that may contain `/` as one segment, or a path that is already
+    /// percent-encoded, return ``PathEncoding/percentEncoded`` from ``pathEncoding`` and encode
+    /// each segment with ``PathEncoding/percentEncodedSegment(_:)``:
+    ///
+    /// ```swift
+    /// struct ItemEndpoint: NetworkEndpoint {
+    ///     let id: String
+    ///
+    ///     let baseURL = "https://api.example.com"
+    ///     // An id of "a/b c%é" is sent as /v1/items/a%2Fb%20c%25%C3%A9
+    ///     var path: String { "/v1/items/\(PathEncoding.percentEncodedSegment(id))" }
+    ///     var pathEncoding: PathEncoding { .percentEncoded }
+    ///     let method: HTTPMethod = .get
+    /// }
+    /// ```
     var path: String { get }
+
+    /// How ``path`` is encoded. Defaults to ``PathEncoding/decoded``.
+    ///
+    /// Return ``PathEncoding/percentEncoded`` when ``path`` is already percent-encoded, so it is
+    /// sent byte for byte. An invalid encoded path makes the request throw
+    /// ``NetworkError/invalidURL(url:)`` before it is sent.
+    ///
+    /// ``path`` is still the one value that names the endpoint: `MockAPIClient` matches stubs
+    /// against it as written, encoded or not.
+    var pathEncoding: PathEncoding { get }
 
     /// The HTTP method to use for this request.
     var method: HTTPMethod { get }
@@ -130,6 +171,9 @@ public protocol NetworkEndpoint: Sendable {
 }
 
 extension NetworkEndpoint {
+    /// Returns ``PathEncoding/decoded``, so ``path`` is plain text, percent-encoded once.
+    public var pathEncoding: PathEncoding { .decoded }
+
     /// Default query parameters for endpoints that do not need a query string.
     public var queryItems: [URLQueryItem]? { nil }
 
@@ -164,11 +208,13 @@ extension NetworkEndpoint {
     /// Builds a `URLRequest` for this endpoint.
     ///
     /// Validates that the base URL has an `http`/`https` scheme and a non-empty
-    /// host, normalizes slashes between ``baseURL`` and ``path``, and applies
-    /// query items, headers, body, ``cachePolicy``, ``timeout``, and authorization.
+    /// host, normalizes slashes between ``baseURL`` and ``path``, encodes ``path`` as
+    /// ``pathEncoding`` says, and applies query items, headers, body, ``cachePolicy``,
+    /// ``timeout``, and authorization.
     ///
     /// - Returns: A configured `URLRequest`.
-    /// - Throws: ``NetworkError/invalidURL(url:)`` if the URL cannot be constructed.
+    /// - Throws: ``NetworkError/invalidURL(url:)`` if the URL cannot be constructed, including
+    ///   when a ``PathEncoding/percentEncoded`` path is not validly encoded.
     ///
     /// Example:
     /// ```swift
@@ -176,7 +222,12 @@ extension NetworkEndpoint {
     /// print(request.url?.absoluteString ?? "")
     /// ```
     public func makeURLRequest() throws -> URLRequest {
-        let url = try EndpointURLBuilder.url(baseURL: baseURL, path: path, queryItems: queryItems)
+        let url = try EndpointURLBuilder.url(
+            baseURL: baseURL,
+            path: path,
+            pathEncoding: pathEncoding,
+            queryItems: queryItems
+        )
         var request = makeUnauthenticatedURLRequest(url: url)
         authorization.apply(to: &request)
         return request
@@ -211,32 +262,58 @@ enum EndpointURLBuilder {
     /// Builds a URL from a base URL, a path, and optional query items.
     ///
     /// - The base URL must use `http` or `https` and have a non-empty host.
-    /// - Trailing slashes on the base path and leading slashes on the endpoint
-    ///   path are normalized so the join always produces exactly one slash.
+    /// - The base URL's path and query are kept as percent-encoded text, never decoded and
+    ///   re-encoded, so escapes such as `%2F`, `%2B`, or a non-UTF-8 `%E9` survive.
+    /// - An empty `path` leaves the base path exactly as given, trailing slash included.
+    ///   Otherwise trailing slashes on the base path and leading slashes on `path` are
+    ///   normalized so the join produces exactly one slash.
+    /// - A ``PathEncoding/decoded`` path is percent-encoded once; a
+    ///   ``PathEncoding/percentEncoded`` one is validated and appended byte for byte.
     /// - An empty `queryItems` array is treated the same as `nil`.
     static func url(
         baseURL: String,
         path: String,
+        pathEncoding: PathEncoding = .decoded,
         queryItems: [URLQueryItem]?
     ) throws -> URL {
+        let invalidURL = NetworkError.invalidURL(url: baseURL + path)
         guard var components = URLComponents(string: baseURL) else {
-            throw NetworkError.invalidURL(url: baseURL + path)
+            throw invalidURL
         }
         guard let scheme = components.scheme else {
-            throw NetworkError.invalidURL(url: baseURL + path)
+            throw invalidURL
         }
         let lowerScheme = scheme.lowercased()
         guard lowerScheme == "http" || lowerScheme == "https",
             let host = components.host,
             !host.isEmpty
         else {
-            throw NetworkError.invalidURL(url: baseURL + path)
+            throw invalidURL
         }
 
-        let basePath = components.path.trimmingSuffix(while: { $0 == "/" })
-        let endpointPath =
-            path.isEmpty ? "" : String(path.trimmingPrefix(while: { $0 == "/" })).ensuringStarts(with: "/")
-        components.path = basePath + endpointPath
+        // Join in percent-encoded form: decoding the base path through `URLComponents.path` would
+        // turn `%2F` into a separator, and drop a path whose escapes aren't valid UTF-8.
+        if !path.isEmpty {
+            let basePath = components.percentEncodedPath.trimmingSuffix(while: { $0 == "/" })
+            let trimmedPath = String(path.trimmingPrefix(while: { $0 == "/" }))
+            let endpointPath: String
+            switch pathEncoding.kind {
+            case .decoded:
+                endpointPath = encodedPath(decoded: trimmedPath)
+            case .percentEncoded:
+                guard PathEncoding.isValidPercentEncodedPath(trimmedPath) else {
+                    Logger.warning("Rejected an endpoint path that is not validly percent-encoded")
+                    throw invalidURL
+                }
+                endpointPath = trimmedPath
+            }
+            let joinedPath = basePath + "/" + endpointPath
+            // Assigning an invalid percent-encoded path traps, so check even the parsed base path.
+            guard PathEncoding.isValidPercentEncodedPath(joinedPath) else {
+                throw invalidURL
+            }
+            components.percentEncodedPath = joinedPath
+        }
 
         // Keep the base URL's query byte for byte: decoding and re-encoding it would turn a
         // presigned URL's `%2B` into `+` and `%2F` into `/`, which invalidates its signature.
@@ -250,8 +327,19 @@ enum EndpointURLBuilder {
         }
 
         guard let url = components.url else {
-            throw NetworkError.invalidURL(url: baseURL + path)
+            throw invalidURL
         }
         return url
+    }
+
+    /// Percent-encodes a plain-text path exactly as assigning `URLComponents.path` does, which
+    /// is how 2.1 and earlier encoded ``NetworkEndpoint/path``.
+    ///
+    /// The path is encoded with a leading slash, as it is in the joined URL: a relative path
+    /// would have a `:` in its first segment escaped.
+    private static func encodedPath(decoded path: String) -> String {
+        var scratch = URLComponents()
+        scratch.path = "/" + path
+        return String(scratch.percentEncodedPath.dropFirst())
     }
 }

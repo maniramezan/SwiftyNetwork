@@ -9,7 +9,7 @@ package-wide main-actor default isolation or upcoming-feature flags. `Package.sw
 
 | Area | Implementation | Responsibility |
 | --- | --- | --- |
-| HTTP | `NetworkEndpoint.swift`, `TypedEndpoint.swift`, `APIClient.swift`, `NetworkClient.swift` | Describe, assemble, execute, validate, and decode requests |
+| HTTP | `NetworkEndpoint.swift`, `PathEncoding.swift`, `TypedEndpoint.swift`, `APIClient.swift`, `NetworkClient.swift` | Describe, assemble, execute, validate, and decode requests |
 | Configuration | `NetworkClientConfiguration.swift` | Session, JSON coders, auth provider, retry and redirect policies, timeouts, instrumentation |
 | Authentication | `AuthProvider.swift`, `AuthorizationType.swift`, `AuthorizationRefreshCoalescer.swift` | Inject credentials and coalesce overlapping refreshes for OAuth and custom providers |
 | TLS | `SSLPinningConfiguration.swift` | Optional certificate/SPKI pins with platform trust validation by default |
@@ -35,7 +35,9 @@ prefix trimming and SwiftCommons’ suffix trimming normalize endpoint paths.
 ## Request pipeline
 
 `NetworkEndpoint` is the single endpoint protocol. `EndpointURLBuilder` validates
-HTTP(S) scheme and host and assembles paths/query items. Standalone
+HTTP(S) scheme and host and assembles paths/query items. It joins paths in
+percent-encoded form, so the base URL's escapes survive, and encodes the endpoint
+path once unless its `PathEncoding` is `.percentEncoded`. Standalone
 `makeURLRequest()` and `NetworkClient` share header, method, and body assembly.
 The standalone builder applies endpoint authorization; the client additionally
 falls back to its provider when endpoint authorization is `.none` and the endpoint's
