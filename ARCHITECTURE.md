@@ -69,7 +69,12 @@ after an optional `authRefreshDelay` (zero by default). The client passes the ex
 it sent to `refreshAuthorization(rejecting:)`, so `OAuthAuthorizationProvider` (and any custom provider that
 routes through `AuthorizationRefreshCoalescer`) skips refreshing a token that a concurrent request already replaced. Before refreshing, the client also asks
 `shouldRefreshAuthorization(after:)` with a `401` response or a provider-authorized `403`; the default refreshes
-only `401`. Every non-2xx error (`401`, `403`, `404`, `408`, `429`, 5xx, ...) carries an `HTTPResponse`
+only `401`. Before both, and before checking `maxAuthRefreshAttempts`, it awaits
+`authorizationRejected(_:)` with an `AuthorizationRejection` (the credential it sent and the response), so a
+provider sees every rejection of its credentials, including the last one after which no refresh follows. A request
+with no credential (`.none`) is not reported, and while the hook runs for a credential, the client does not report
+that credential again (a sign-out the hook awaits, or a concurrent rejection); those still go through the refresh
+flow. Every non-2xx error (`401`, `403`, `404`, `408`, `429`, 5xx, ...) carries an `HTTPResponse`
 (status, headers, body), exposed as `NetworkError.response`. Neither auth replay nor request retry is general
 transient-error retry; that is the opt-in `NetworkRetryPolicy` (`NetworkClientConfiguration.retryPolicy`, off by
 default), which `performRequest` consults through `retryOrFail` after a failed attempt. It retries idempotent

@@ -44,6 +44,7 @@ Sources/SwiftyNetwork/
 │   ├── Authorization/
 │   │   ├── AuthorizationType.swift         # Auth header strategies
 │   │   ├── AuthProvider.swift              # AuthorizationProvider protocol + OAuth actor
+│   │   ├── AuthorizationRejection.swift    # Rejected credential + response for authorizationRejected(_:)
 │   │   └── AuthorizationRefreshCoalescer.swift# Shared single-flight refresh for custom providers + ReentrantRefreshError
 │   ├── Response/
 │   │   ├── NetworkError.swift              # Error enum, classification, category, isTransient, URLError mapping
@@ -325,7 +326,10 @@ RemoteDataCache<Wrapped: Cache<Data>> (actor, URL → Data, wraps SingleFlightCa
 - On 401, or a provider-authorized 403 the provider opts in to, the client calls
   `AuthorizationProvider.refreshAuthorization(rejecting:)` with the exact
   provider authorization it sent, so providers can skip refreshing a token that was already replaced;
-  it first asks `shouldRefreshAuthorization(after:)` (default `true` for 401, `false` for 403) so a provider can decline
+  it first asks `shouldRefreshAuthorization(after:)` (default `true` for 401, `false` for 403) so a provider can decline.
+  Before either, and before the `maxAuthRefreshAttempts` check, it awaits
+  `authorizationRejected(_:)` with an `AuthorizationRejection` (the credential sent plus the response), so a
+  provider also sees the last rejection; the default does nothing
 - Every HTTP-derived `NetworkError` case carries a non-optional `HTTPResponse` (status, headers, body,
   `retryAfter`); only a transport `.timeout(nil)` has none. In tests build errors with `.status(_:retryAfter:body:)`
   from `Tests/SwiftyNetworkTests/Helpers`. Its `description` is redacted, but still never log the body.

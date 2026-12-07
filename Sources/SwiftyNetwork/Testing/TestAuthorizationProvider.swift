@@ -31,6 +31,9 @@
     public private(set) var rejectedAuthorizations: [AuthorizationType] = []
     /// `401` and `403` responses offered to ``shouldRefreshAuthorization(after:)``, in order.
     public private(set) var inspectedResponses: [HTTPResponse] = []
+    /// Rejections passed to ``authorizationRejected(_:)``, in order, including a last one after
+    /// which the client did not refresh.
+    public private(set) var authorizationRejections: [AuthorizationRejection] = []
     private let refreshDecision: (@Sendable (HTTPResponse) -> Bool)?
 
     /// Number of refresh calls that joined a refresh another call had already started.
@@ -115,6 +118,12 @@
         if let refreshedAuth {
             currentAuth = refreshedAuth
         }
+    }
+
+    /// Records the rejection in ``authorizationRejections``.
+    /// - Parameter rejection: The rejected credential and the response that rejected it.
+    public func authorizationRejected(_ rejection: AuthorizationRejection) async {
+        authorizationRejections.append(rejection)
     }
 
     /// Records the `401` or `403` response and applies the scripted decision.

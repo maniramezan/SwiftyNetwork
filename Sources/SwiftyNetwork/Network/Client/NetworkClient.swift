@@ -32,6 +32,9 @@ public actor NetworkClient: APIClient {
     /// depending on wall-clock time.
     let sleeper: @Sendable (Duration) async throws -> Void
 
+    /// Credentials whose ``AuthorizationProvider/authorizationRejected(_:)`` call is running.
+    private var credentialsBeingReported: [AuthorizationType] = []
+
     /// Shared client with default configuration.
     ///
     /// Suitable for simple apps. For testability, authorization, or multiple
@@ -447,8 +450,28 @@ public actor NetworkClient: APIClient {
         statusCode == 401 || (statusCode == 403 && providerAuthorization != nil)
     }
 
+    /// Tells `provider` about a rejection of a credential it supplied.
+    ///
+    /// Skipped when the provider supplied no credential, and while the provider's hook is already
+    /// running for this credential: a request the hook awaits that carries the same credential, such
+    /// as a sign-out, would otherwise call the hook again, and again.
+    private func notifyRejection(
+        _ rejection: AuthorizationRejection,
+        to provider: any AuthorizationProvider
+    ) async {
+        guard rejection.authorization != .none,
+            !credentialsBeingReported.contains(rejection.authorization)
+        else { return }
+        credentialsBeingReported.append(rejection.authorization)
+        await provider.authorizationRejected(rejection)
+        if let index = credentialsBeingReported.firstIndex(of: rejection.authorization) {
+            credentialsBeingReported.remove(at: index)
+        }
+    }
+
     /// Runs the refresh-once flow shared by endpoint requests and
-    /// ``sendAuthorized(_:operationName:errorBody:transport:)``: decide, refresh, then wait
+    /// ``sendAuthorized(_:operationName:errorBody:transport:)``: tell the provider about the
+    /// rejection (``AuthorizationProvider/authorizationRejected(_:)``), decide, refresh, then wait
     /// ``NetworkClientConfiguration/authRefreshDelay``.
     ///
     /// Returns normally when the caller should replay the request with the newer authorization.
@@ -463,11 +486,18 @@ public actor NetworkClient: APIClient {
         refreshAttempt: Int,
         configuration: NetworkClientConfiguration
     ) async throws {
-        guard let provider = configuration.authorizationProvider,
-            let rejectedAuthorization,
-            refreshAttempt < configuration.maxAuthRefreshAttempts
-        else {
-            Logger.warning("Cannot refresh authorization — no provider or max refresh attempts reached")
+        guard let provider = configuration.authorizationProvider, let rejectedAuthorization else {
+            Logger.warning("Cannot refresh authorization — no provider authorized this request")
+            throw HTTPStatusValidator.error(for: response)
+        }
+
+        await notifyRejection(
+            AuthorizationRejection(authorization: rejectedAuthorization, response: response),
+            to: provider
+        )
+
+        guard refreshAttempt < configuration.maxAuthRefreshAttempts else {
+            Logger.warning("Cannot refresh authorization — max refresh attempts reached")
             throw HTTPStatusValidator.error(for: response)
         }
 
@@ -479,6 +509,8 @@ public actor NetworkClient: APIClient {
             throw HTTPStatusValidator.error(for: response)
         }
 
+        // A caller cancelled while the provider looked at the rejection gets no refresh.
+        try Task.checkCancellation()
         Logger.info("Attempting to refresh authorization", category: .auth)
         do {
             try await provider.refreshAuthorization(rejecting: rejectedAuthorization)

@@ -74,6 +74,7 @@ Types meant to grow, such as ``HTTPMethod``, ``PathEncoding``, and ``RedirectPol
 
 - ``AuthorizationType``
 - ``AuthorizationProvider``
+- ``AuthorizationRejection``
 - ``OAuthAuthorizationProvider``
 - ``AuthorizationRefreshCoalescer``
 - ``ReentrantRefreshError``
