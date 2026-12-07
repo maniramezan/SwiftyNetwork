@@ -100,6 +100,10 @@ public protocol NetworkEndpoint: Sendable {
     var method: HTTPMethod { get }
 
     /// Query parameters to append to the URL. Defaults to `nil`.
+    ///
+    /// Names and values are plain text, percent-encoded when the URL is built. A `+` is sent as
+    /// `%2B`, so `+01:00` stays a plus sign on servers that read `+` as a space. A query already
+    /// in ``baseURL`` is kept as written, and these items are appended after it.
     var queryItems: [URLQueryItem]? { get }
 
     /// Additional HTTP headers to include in the request. Defaults to `nil`.
@@ -269,6 +273,8 @@ enum EndpointURLBuilder {
     ///   normalized so the join produces exactly one slash.
     /// - A ``PathEncoding/decoded`` path is percent-encoded once; a
     ///   ``PathEncoding/percentEncoded`` one is validated and appended byte for byte.
+    /// - `queryItems` are percent-encoded as `URLComponents.queryItems` does, plus `+` as `%2B`,
+    ///   so a server that form-decodes its query doesn't read a literal `+` as a space.
     /// - An empty `queryItems` array is treated the same as `nil`.
     static func url(
         baseURL: String,
@@ -321,7 +327,10 @@ enum EndpointURLBuilder {
             var added = URLComponents()
             added.queryItems = queryItems
             let existingQuery = components.percentEncodedQuery.flatMap { $0.isEmpty ? nil : $0 }
-            components.percentEncodedQuery = [existingQuery, added.percentEncodedQuery]
+            // `URLComponents` leaves `+` bare, and form decoders read it as a space. Every `+` in
+            // this query came from a name or value (spaces are written as `%20`), so escape it.
+            let addedQuery = added.percentEncodedQuery?.replacing("+", with: "%2B")
+            components.percentEncodedQuery = [existingQuery, addedQuery]
                 .compactMap { $0 }
                 .joined(separator: "&")
         }

@@ -242,4 +242,26 @@ struct PathEncodingTests {
         }
         #expect(stub.requests.isEmpty)
     }
+
+    // MARK: - Query items
+
+    @Test("A plus sign in a query item is sent as %2B")
+    func queryItemPlusIsEscaped() throws {
+        let sent = try url(
+            "/v1/items", encoding: .decoded,
+            queryItems: [URLQueryItem(name: "tz", value: "+01:00"), URLQueryItem(name: "a+b", value: "c d")])
+
+        #expect(sent == "https://api.example.test/v1/items?tz=%2B01:00&a%2Bb=c%20d")
+        let decoded = try #require(URLComponents(string: sent)?.queryItems)
+        #expect(decoded == [URLQueryItem(name: "tz", value: "+01:00"), URLQueryItem(name: "a+b", value: "c d")])
+    }
+
+    @Test("A plus sign in the base URL's query is kept as written")
+    func baseQueryPlusIsKept() throws {
+        let sent = try url(
+            "", encoding: .decoded, baseURL: "https://api.example.test/search?q=a+b",
+            queryItems: [URLQueryItem(name: "tz", value: "+01:00")])
+
+        #expect(sent == "https://api.example.test/search?q=a+b&tz=%2B01:00")
+    }
 }

@@ -55,6 +55,10 @@ revalidations, and a ``MutationRequest`` persisted by a ``MutationStore`` all se
 encoded. A complete URL in ``NetworkEndpoint/baseURL`` with an empty path is sent as given,
 including its percent escapes and any trailing slash.
 
+Query parameters in ``NetworkEndpoint/queryItems`` are plain text too. A `+` in a name or value is
+sent as `%2B`, so `+01:00` reaches a server that form-decodes its query as a plus sign, not a
+space. A query already in ``NetworkEndpoint/baseURL`` is kept as written.
+
 ### Add headers to every request
 
 Set ``NetworkClientConfiguration/defaultHeaders`` for headers every request needs, such as a
