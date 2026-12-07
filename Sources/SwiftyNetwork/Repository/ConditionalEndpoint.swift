@@ -13,6 +13,7 @@ struct ConditionalEndpoint: NetworkEndpoint {
 
     var baseURL: String { wrapped.baseURL }
     var path: String { wrapped.path }
+    var pathEncoding: PathEncoding { wrapped.pathEncoding }
     var method: HTTPMethod { wrapped.method }
     var queryItems: [URLQueryItem]? { wrapped.queryItems }
     var authorization: AuthorizationType { wrapped.authorization }

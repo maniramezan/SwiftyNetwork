@@ -40,12 +40,15 @@ public struct MutationRequest: NetworkEndpoint, Codable, Equatable, Sendable {
     /// Version 2 added ``usesAuthorizationProvider``; version 1 payloads decode with it `true`.
     /// Version 3 added ``operationName``, ``timeout`` and ``isIdempotent``; older payloads decode
     /// with no name, no timeout, and the method's idempotency.
-    public static let version = 3
+    /// Version 4 added ``pathEncoding``; older payloads decode with ``PathEncoding/decoded``.
+    public static let version = 4
 
     /// The base URL for the API.
     public var baseURL: String
-    /// The endpoint path.
+    /// The endpoint path, encoded as ``pathEncoding`` says.
     public var path: String
+    /// How ``path`` is encoded, as ``NetworkEndpoint/pathEncoding``.
+    public var pathEncoding: PathEncoding
     /// The HTTP method to use.
     public var method: HTTPMethod
     /// Query parameters to append to the URL.
@@ -77,11 +80,13 @@ public struct MutationRequest: NetworkEndpoint, Codable, Equatable, Sendable {
     /// through its ``AuthorizationProvider``.
     public var authorization: AuthorizationType { .none }
 
-    /// Creates a mutation request from explicit field values.
+    /// Creates a mutation request from explicit field values, with a plain-text path.
+    ///
+    /// The path is percent-encoded once when the request is sent; see ``PathEncoding/decoded``.
     ///
     /// - Parameters:
     ///   - baseURL: The base URL for the API.
-    ///   - path: The endpoint path.
+    ///   - path: The endpoint path, as plain text.
     ///   - method: The HTTP method to use.
     ///   - queryItems: Query parameters to append to the URL. Defaults to `nil`.
     ///   - headers: Additional HTTP headers. Defaults to `nil`.
@@ -104,8 +109,63 @@ public struct MutationRequest: NetworkEndpoint, Codable, Equatable, Sendable {
         timeout: Duration? = nil,
         isIdempotent: Bool? = nil
     ) {
+        self.init(
+            baseURL: baseURL,
+            path: path,
+            pathEncoding: .decoded,
+            method: method,
+            queryItems: queryItems,
+            headers: headers,
+            body: body,
+            usesAuthorizationProvider: usesAuthorizationProvider,
+            operationName: operationName,
+            timeout: timeout,
+            isIdempotent: isIdempotent
+        )
+    }
+
+    /// Creates a mutation request from explicit field values, with the path's encoding.
+    ///
+    /// Example:
+    /// ```swift
+    /// let request = MutationRequest(
+    ///     baseURL: "https://api.example.com",
+    ///     path: "/v1/items/\(PathEncoding.percentEncodedSegment(itemID))",
+    ///     pathEncoding: .percentEncoded,
+    ///     method: .delete
+    /// )
+    /// ```
+    ///
+    /// - Parameters:
+    ///   - baseURL: The base URL for the API.
+    ///   - path: The endpoint path, encoded as `pathEncoding` says.
+    ///   - pathEncoding: How `path` is encoded.
+    ///   - method: The HTTP method to use.
+    ///   - queryItems: Query parameters to append to the URL. Defaults to `nil`.
+    ///   - headers: Additional HTTP headers. Defaults to `nil`.
+    ///   - body: The request body, pre-encoded. Defaults to `nil`.
+    ///   - usesAuthorizationProvider: Whether the client's ``AuthorizationProvider`` authorizes
+    ///     the request. Defaults to `true`.
+    ///   - operationName: A stable name for instrumentation events. Defaults to `nil`.
+    ///   - timeout: The request's own timeout. Defaults to `nil`, which uses the client's.
+    ///   - isIdempotent: Whether the request is safe to send more than once. Defaults to `nil`,
+    ///     which uses ``HTTPMethod/isIdempotent`` of `method`.
+    public init(
+        baseURL: String,
+        path: String,
+        pathEncoding: PathEncoding,
+        method: HTTPMethod,
+        queryItems: [URLQueryItem]? = nil,
+        headers: [String: String]? = nil,
+        body: Data? = nil,
+        usesAuthorizationProvider: Bool = true,
+        operationName: String? = nil,
+        timeout: Duration? = nil,
+        isIdempotent: Bool? = nil
+    ) {
         self.baseURL = baseURL
         self.path = path
+        self.pathEncoding = pathEncoding
         self.method = method
         self.queryItems = queryItems
         self.headers = headers
@@ -128,6 +188,7 @@ public struct MutationRequest: NetworkEndpoint, Codable, Equatable, Sendable {
         self.init(
             baseURL: endpoint.baseURL,
             path: endpoint.path,
+            pathEncoding: endpoint.pathEncoding,
             method: endpoint.method,
             queryItems: endpoint.queryItems,
             headers: endpoint.headers,
@@ -162,6 +223,7 @@ public struct MutationRequest: NetworkEndpoint, Codable, Equatable, Sendable {
         self.init(
             baseURL: endpoint.baseURL,
             path: endpoint.path,
+            pathEncoding: endpoint.pathEncoding,
             method: endpoint.method,
             queryItems: endpoint.queryItems,
             headers: headers,
@@ -230,7 +292,7 @@ extension MutationRequest {
 extension MutationRequest {
     private enum CodingKeys: String, CodingKey {
         case version, baseURL, path, method, queryItems, headers, body, usesAuthorizationProvider
-        case operationName, timeoutSeconds, isIdempotent
+        case operationName, timeoutSeconds, isIdempotent, pathEncoding
     }
 
     /// `URLQueryItem` does not conform to `Codable` on all supported
@@ -266,6 +328,7 @@ extension MutationRequest {
         }
         self.baseURL = try container.decode(String.self, forKey: .baseURL)
         self.path = try container.decode(String.self, forKey: .path)
+        self.pathEncoding = try Self.decodePathEncoding(from: container)
         self.method = try container.decode(HTTPMethod.self, forKey: .method)
         self.queryItems = try container.decodeIfPresent([CodableQueryItem].self, forKey: .queryItems)?
             .map(\.queryItem)
@@ -286,6 +349,7 @@ extension MutationRequest {
         try container.encode(Self.version, forKey: .version)
         try container.encode(baseURL, forKey: .baseURL)
         try container.encode(path, forKey: .path)
+        try container.encode(pathEncoding.kind.rawValue, forKey: .pathEncoding)
         try container.encode(method, forKey: .method)
         try container.encodeIfPresent(queryItems?.map(CodableQueryItem.init), forKey: .queryItems)
         try container.encodeIfPresent(headers, forKey: .headers)
@@ -294,5 +358,22 @@ extension MutationRequest {
         try container.encodeIfPresent(operationName, forKey: .operationName)
         try container.encodeIfPresent(timeout?.timeInterval, forKey: .timeoutSeconds)
         try container.encode(isIdempotent, forKey: .isIdempotent)
+    }
+
+    /// Reads the persisted ``pathEncoding``, `.decoded` when absent (versions 1 to 3).
+    private static func decodePathEncoding(
+        from container: KeyedDecodingContainer<CodingKeys>
+    ) throws -> PathEncoding {
+        guard let name = try container.decodeIfPresent(String.self, forKey: .pathEncoding) else {
+            return .decoded
+        }
+        guard let kind = PathEncoding.Kind(rawValue: name) else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .pathEncoding,
+                in: container,
+                debugDescription: "Unknown MutationRequest path encoding \"\(name)\""
+            )
+        }
+        return PathEncoding(kind)
     }
 }

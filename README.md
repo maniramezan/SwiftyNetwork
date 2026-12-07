@@ -94,7 +94,7 @@ instructions, see [ARCHITECTURE.md](ARCHITECTURE.md) and [CONTRIBUTING.md](CONTR
 
 SwiftyNetwork follows [Semantic Versioning](https://semver.org). Public enums gain new cases only in a major
 release, so exhaustive switches remain source-compatible across minor and patch releases. Extensible values such
-as `HTTPMethod` and `RedirectPolicy` are structs.
+as `HTTPMethod`, `PathEncoding`, and `RedirectPolicy` are structs.
 
 ## License and Support
 

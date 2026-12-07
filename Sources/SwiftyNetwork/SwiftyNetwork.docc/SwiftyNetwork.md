@@ -32,7 +32,7 @@ and redirect handling.
 SwiftyNetwork follows Semantic Versioning. Its public enums, such as ``NetworkError``,
 ``MutationStatus``, and ``MutationFailureReason/Category``, gain new cases only in a major
 release, so an exhaustive `switch` over them keeps compiling across minor and patch releases.
-Types meant to grow, such as ``HTTPMethod`` and ``RedirectPolicy``, are structs.
+Types meant to grow, such as ``HTTPMethod``, ``PathEncoding``, and ``RedirectPolicy``, are structs.
 
 ## Topics
 
@@ -45,6 +45,7 @@ Types meant to grow, such as ``HTTPMethod`` and ``RedirectPolicy``, are structs.
 - ``NetworkEndpoint``
 - ``TypedEndpoint``
 - ``HTTPMethod``
+- ``PathEncoding``
 - ``NetworkClient``
 - ``NetworkClientConfiguration``
 - ``NetworkRetryPolicy``

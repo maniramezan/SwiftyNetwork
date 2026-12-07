@@ -9,8 +9,10 @@ import Foundation
 @_spi(Testing) public struct RecordedRequest: NetworkEndpoint, Sendable, Equatable {
     /// The endpoint's base URL.
     public let baseURL: String
-    /// The endpoint path.
+    /// The endpoint path, as the endpoint wrote it.
     public let path: String
+    /// How ``path`` is encoded.
+    public let pathEncoding: PathEncoding
     /// The HTTP method.
     public let method: HTTPMethod
     /// Query parameters, if any.
@@ -38,6 +40,7 @@ import Foundation
     public init(_ endpoint: any NetworkEndpoint) {
         self.baseURL = endpoint.baseURL
         self.path = endpoint.path
+        self.pathEncoding = endpoint.pathEncoding
         self.method = endpoint.method
         self.queryItems = endpoint.queryItems
         self.headers = endpoint.headers
