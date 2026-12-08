@@ -40,6 +40,12 @@
 
                 @Code(name: "CustomProvider.swift", file: "Auth-CustomProvider.swift")
             }
+
+            @Step {
+                Implement `authorizationRejected(_:)` to act on the server's verdict about a specific credential. It receives every `401` or `403` to a request carrying your provider's credential, the last one included, with the exact credential and the response. Here the provider ends its session when the server rejects, with a code in the body, a token it just refreshed.
+
+                @Code(name: "CustomProvider.swift", file: "Auth-RejectionAware.swift")
+            }
         }
     }
 }

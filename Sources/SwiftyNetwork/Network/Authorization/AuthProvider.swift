@@ -79,6 +79,47 @@ public protocol AuthorizationProvider: Sendable {
     /// - Parameter response: The `401` or `403` response, including its headers and body.
     /// - Returns: `true` to refresh and retry once; `false` to fail immediately.
     func shouldRefreshAuthorization(after response: HTTPResponse) async -> Bool
+
+    /// Tells the provider that the server rejected authorization it supplied.
+    ///
+    /// ``NetworkClient`` calls this for every `401`, and every `403`, to a request carrying a
+    /// credential this provider supplied (never for ``AuthorizationType/none``), and awaits it
+    /// before anything else: before checking
+    /// ``NetworkClientConfiguration/maxAuthRefreshAttempts``, before
+    /// ``shouldRefreshAuthorization(after:)`` and before ``refreshAuthorization(rejecting:)``. So it
+    /// also sees the last rejection, after which the client refreshes no more and throws. It is
+    /// the only place that sees the exact credential the server rejected together with the
+    /// response that rejected it, for example to end a session when the server rejects a credential
+    /// the provider refreshed moments earlier:
+    ///
+    /// ```swift
+    /// func authorizationRejected(_ rejection: AuthorizationRejection) async {
+    ///     guard !sessionEnded, rejection.authorization == lastRefreshed,
+    ///         (try? rejection.response.decodeBody(APIProblem.self))?.code == "account_disabled"
+    ///     else { return }
+    ///     sessionEnded = true
+    ///     await endSession()
+    /// }
+    /// ```
+    ///
+    /// A request that was sent before a refresh can be rejected after it, carrying a credential the
+    /// provider already replaced: compare ``AuthorizationRejection/authorization`` with the
+    /// credential you care about before acting. A provider that ends its session here should make
+    /// ``refreshAuthorization(rejecting:)`` throw, so the client stops retrying.
+    ///
+    /// While this runs for a credential, the client does not report that credential again, neither
+    /// for a request awaited from here that carries it, such as a sign-out, nor for one rejected
+    /// concurrently; those still go through the refresh flow. Everything else is reported: a newer
+    /// credential, and any rejection after this returns, including one of a request started from here
+    /// in another task. Keep the chain finite yourself: act once per credential, and once the session
+    /// has ended, make ``refreshAuthorization(rejecting:)`` throw.
+    ///
+    /// This runs in the calling task, so when that task is cancelled, cancellation-aware work here
+    /// sees it: run work that must survive the request's cancellation in a task of your own, whose
+    /// requests are reported like any other. A cancelled request is then not refreshed. The default
+    /// implementation does nothing.
+    /// - Parameter rejection: The credential the request carried and the response that rejected it.
+    func authorizationRejected(_ rejection: AuthorizationRejection) async
 }
 
 extension AuthorizationProvider {
@@ -119,6 +160,9 @@ extension AuthorizationProvider {
     public func shouldRefreshAuthorization(after response: HTTPResponse) async -> Bool {
         response.statusCode == 401
     }
+    /// Does nothing.
+    /// - Parameter rejection: The rejected credential and the response that rejected it.
+    public func authorizationRejected(_ rejection: AuthorizationRejection) async {}
 }
 
 /// An OAuth bearer token provider with refresh-token support.
