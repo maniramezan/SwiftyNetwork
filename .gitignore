@@ -7,3 +7,4 @@ DerivedData/
 /.swiftpm/
 .netrc
 .claude/settings.local.json
+*.profraw

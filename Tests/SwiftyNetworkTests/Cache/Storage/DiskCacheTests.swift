@@ -161,7 +161,8 @@ struct DiskCacheTests {
         await cache.setValue(slow, forKey: "slow")
         await cache.setValue(fast, forKey: "fast")
 
-        let slowRead = Task { await cache.value(forKey: "slow") }
+        // The slow decode blocks its thread, so it must not hold one of the cooperative pool's.
+        let slowRead = Task(executorPreference: BlockingWorkExecutor.shared) { await cache.value(forKey: "slow") }
         try await slowDecodeStarted.wait()
         let fastRead = Task { await cache.value(forKey: "fast") }
         try await fastDecodeStarted.wait()
@@ -200,7 +201,8 @@ struct DiskCacheTests {
         await cache.setValue(slow, forKey: "slow")
         await cache.setValue(fast, forKey: "fast")
 
-        let slowRead = Task { await cache.value(forKey: "slow") }
+        // The slow decode blocks its thread, so it must not hold one of the cooperative pool's.
+        let slowRead = Task(executorPreference: BlockingWorkExecutor.shared) { await cache.value(forKey: "slow") }
         try await slowDecodeStarted.wait()
         let fastFinished = TestValueBox(false)
         let fastRead = Task {
