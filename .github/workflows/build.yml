@@ -67,8 +67,11 @@ jobs:
         run: swift test --enable-code-coverage -v
 
       # One cooperative thread makes a test that blocks it while waiting on another task hang here
-      # every time, instead of starving the parallel tests on a small CI machine now and then.
+      # every time, instead of starving the parallel tests on a small CI machine now and then. The
+      # setting reaches SwiftPM's own process too, and SwiftPM 6.2 never starts the tests under it,
+      # so this runs on the latest toolchain only: the tests are the same on both.
       - name: Run tests on a one-thread cooperative pool
+        if: matrix.swift-version == '6.4'
         timeout-minutes: 5
         env:
           LIBDISPATCH_COOPERATIVE_POOL_STRICT: "1"
