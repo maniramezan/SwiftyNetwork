@@ -82,9 +82,9 @@ struct AuthorizationRefreshCoalescerTests {
         let coalescer = AuthorizationRefreshCoalescer()
         let olderRuns = Counter()
         let forcedRuns = Counter()
-        let forcedReturned = Counter()
         let olderStarted = AsyncGate()
         let finishOlder = AsyncGate()
+        let forcedStarted = AsyncGate()
         let finishForced = AsyncGate()
         defer {
             finishOlder.open()
@@ -103,24 +103,18 @@ struct AuthorizationRefreshCoalescerTests {
             Task {
                 try await coalescer.refresh {
                     await forcedRuns.increment()
+                    forcedStarted.open()
                     try await finishForced.wait()
                 }
-                await forcedReturned.increment()
             }
         }
         // Both wait on the older refresh, which must not satisfy them.
         try await waitForJoiners(2, on: coalescer)
         finishOlder.open()
         try await older.value
-        // One starts the next refresh and the other joins it. Stop waiting if they
-        // all returned instead, which happens only when the older refresh wrongly satisfied them.
-        _ = try await waitUntil(
-            timeout: .seconds(30),
-            operation: {
-                (await coalescer.joinedCallers, await forcedReturned.count)
-            },
-            matching: { $0.0 >= 3 || $0.1 >= 2 }
-        )
+        // One starts the next refresh and the other joins it.
+        try await forcedStarted.wait()
+        try await waitForJoiners(3, on: coalescer)
         finishForced.open()
 
         for call in forced { try await call.value }
