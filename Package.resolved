@@ -1,13 +1,13 @@
 {
-  "originHash" : "cc6fa201b1168c526684ffe6f67df4207837524eca7eeae7a19a203020094996",
+  "originHash" : "caa99a8fa978aa1ee1782871f144e330c44b36d9d2ef65ef13925f36f2ea8c16",
   "pins" : [
     {
       "identity" : "swiftcommons",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/maniramezan/SwiftCommons.git",
       "state" : {
-        "revision" : "5f0e23adddd8837fac29d144e4739c7c32fbd189",
-        "version" : "0.21.0"
+        "revision" : "f9ded2c0364bae3d1e4fdb8f0bbe2e95d454d863",
+        "version" : "0.22.0"
       }
     },
     {
@@ -15,8 +15,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/maniramezan/SwiftTestCommons.git",
       "state" : {
-        "revision" : "d27572074e7366ece9d355cf3bfc6715a518faaa",
-        "version" : "0.6.0"
+        "revision" : "c34bd06227c8619e52b8c0a188ac535f99fa8b09",
+        "version" : "0.7.0"
       }
     }
   ],
