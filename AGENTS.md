@@ -409,3 +409,7 @@ RemoteDataCache<Wrapped: Cache<Data>> (actor, URL → Data, wraps SingleFlightCa
 Short, obvious early exits may stay on one line (for example, `guard let self else { return }`).
 Use multiline bodies for complex conditions, error construction, or meaningful work.
 This is a review guideline; Apple’s official `swift format` remains the only formatting tool.
+
+## Consumer guidance
+
+For work in a consuming app, use the [SwiftyNetwork integration skill](skills/swiftynetwork/SKILL.md) to select endpoints, caching policies and streaming transports.

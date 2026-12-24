@@ -8,6 +8,10 @@
 SwiftyNetwork is a Swift-native networking library built for Swift 6 strict concurrency. It provides type-safe
 endpoints, an actor-based HTTP client, composable caching, authentication, and a repository pattern.
 
+## AI integration
+
+For work in a consuming app, use the [SwiftyNetwork integration skill](skills/swiftynetwork/SKILL.md) to select endpoints, caching policies and streaming transports. To install it locally, copy `skills/swiftynetwork` into your agent’s skills directory.
+
 ## Features
 
 - **Type-safe requests:** Protocol-based endpoints, typed responses, JSON and form request bodies.
